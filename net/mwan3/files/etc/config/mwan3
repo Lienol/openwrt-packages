@@ -2,6 +2,7 @@
 # https://openwrt.org/docs/guide-user/network/wan/multiwan/mwan3#mwan3_configuration
 
 config globals 'globals'
+	option enabled '0'
 	option mmx_mask '0x3F00'
 
 config interface 'wan'
