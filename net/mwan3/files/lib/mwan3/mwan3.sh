@@ -782,6 +782,31 @@ mwan3_set_sticky_ipset()
 	error=$(echo "$update" | $IPS restore 2>&1) || LOG error "set_sticky_ipset (${rule}): $error"
 }
 
+mwan3_set_ipset()
+{
+	local ipv="$1"
+	local name="$2"
+	local ips="$3"
+
+	local error
+	local update=""
+
+	if [ "$ipv" = "ipv4" ]; then
+		mwan3_push_update -! create "$name" hash:net
+	else
+		mwan3_push_update -! create "$name" hash:net family inet6
+	fi
+	mwan3_push_update flush $name
+
+	local ipaddr
+	for ipaddr in $ips; do
+		mwan3_push_update -! add $name "$ipaddr"
+	done
+
+	echo "$update" > "${MWAN3_STATUS_IPTABLES_LOG_DIR}/ipset-set_${name}.dump"
+	error=$(echo "$update" | $IPS restore 2>&1) || LOG error "set_ipset (${name}): $error"
+}
+
 mwan3_set_user_iptables_rule()
 {
 	local ipset family proto policy src_ip src_port src_iface src_dev
@@ -825,8 +850,6 @@ mwan3_set_user_iptables_rule()
 		}
 	done
 
-	src_ip=$src_ip2
-
 	for ipaddr in $src_ip; do
 		if [ -n "$ipaddr" ] && { { [ "$ipv" = "ipv4" ] && echo "$ipaddr" | grep -qE "$IPv6_REGEX"; } ||
 						 { [ "$ipv" = "ipv6" ] && echo "$ipaddr" | grep -qE $IPv4_REGEX; } }; then
@@ -842,6 +865,14 @@ mwan3_set_user_iptables_rule()
 			return
 		fi
 	done
+
+	[ -n "$src_ip" ] && {
+		mwan3_set_ipset "$ipv" "mwan3_rule_${ipv}_${rule}_src" "$src_ip"
+	}
+
+	[ -n "$dest_ip" ] && {
+		mwan3_set_ipset "$ipv" "mwan3_rule_${ipv}_${rule}_dst" "$dest_ip"
+	}
 
 	if [ -n "$src_iface" ]; then
 		network_get_device src_dev "$src_iface"
@@ -919,94 +950,13 @@ mwan3_set_user_iptables_rule()
 		policy="mwan3_rule_$1"
 	fi
 
-	[ -n "$src_ip_range" ] && {
-		for iprange in "$src_ip_range" ; do
-			if [ "$global_logging" = "1" ] && [ "$rule_logging" = "1" ]; then
-				if [ "$proto" == 'tcp+udp' ]; then
-					mwan3_push_update -A mwan3_rules \
-						-p tcp \
-						-m iprange --src-range ${iprange} \
-						${src_dev:+-i} $src_dev \
-						${dest_ip:+-d} $dest_ip \
-						$ipset \
-						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
-						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
-						-m mark --mark 0/$MMX_MASK \
-						-m comment --comment "$1" \
-						-j LOG --log-level "$loglevel" --log-prefix "MWAN3($1)"
-					mwan3_push_update -A mwan3_rules \
-						-p udp \
-						-m iprange --src-range ${iprange} \
-						${src_dev:+-i} $src_dev \
-						${dest_ip:+-d} $dest_ip \
-						$ipset \
-						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
-						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
-						-m mark --mark 0/$MMX_MASK \
-						-m comment --comment "$1" \
-						-j LOG --log-level "$loglevel" --log-prefix "MWAN3($1)"
-				else
-					mwan3_push_update -A mwan3_rules \
-						-p "$proto" \
-						-m iprange --src-range ${iprange} \
-						${src_dev:+-i} $src_dev \
-						${dest_ip:+-d} $dest_ip \
-						$ipset \
-						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
-						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
-						-m mark --mark 0/$MMX_MASK \
-						-m comment --comment "$1" \
-						-j LOG --log-level "$loglevel" --log-prefix "MWAN3($1)"
-				fi
-			fi
-
-			if [ "$proto" == 'tcp+udp' ]; then
-				mwan3_push_update -A mwan3_rules \
-						-p tcp \
-						-m iprange --src-range ${iprange} \
-						${src_dev:+-i} $src_dev \
-						${dest_ip:+-d} $dest_ip \
-						$ipset \
-						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
-						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
-						-m mark --mark 0/$MMX_MASK \
-						-j $policy
-
-				mwan3_push_update -A mwan3_rules \
-						-p udp \
-						-m iprange --src-range ${iprange} \
-						${src_dev:+-i} $src_dev \
-						${dest_ip:+-d} $dest_ip \
-						$ipset \
-						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
-						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
-						-m mark --mark 0/$MMX_MASK \
-						-j $policy
-			else
-				mwan3_push_update -A mwan3_rules \
-						-p "$proto" \
-						-m iprange --src-range ${iprange} \
-						${src_dev:+-i} $src_dev \
-						${dest_ip:+-d} $dest_ip \
-						$ipset \
-						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
-						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
-						-m mark --mark 0/$MMX_MASK \
-						-j $policy
-			fi
-		done
-		[ -z "$src_ip" ] && return
-	}
-
-	src_ip=$(echo $src_ip | tr ' ' ',')
-	dest_ip=$(echo $dest_ip | tr ' ' ',')
-
 	if [ "$global_logging" = "1" ] && [ "$rule_logging" = "1" ]; then
 		if [ "$proto" == 'tcp+udp' ]; then
 			mwan3_push_update -A mwan3_rules \
 				  -p tcp \
-				  ${src_ip:+-s} $src_ip \
+				  ${src_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_src src} \
 				  ${src_dev:+-i} $src_dev \
+				  ${dest_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_dst dst} \
 				  ${dest_ip:+-d} $dest_ip \
 				  $ipset \
 				  ${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
@@ -1017,9 +967,9 @@ mwan3_set_user_iptables_rule()
 
 			mwan3_push_update -A mwan3_rules \
 				  -p udp \
-				  ${src_ip:+-s} $src_ip \
+				  ${src_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_src src} \
 				  ${src_dev:+-i} $src_dev \
-				  ${dest_ip:+-d} $dest_ip \
+				  ${dest_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_dst dst} \
 				  $ipset \
 				  ${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
 				  ${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
@@ -1029,9 +979,9 @@ mwan3_set_user_iptables_rule()
 		else
 			mwan3_push_update -A mwan3_rules \
 				  -p "$proto" \
-				  ${src_ip:+-s} $src_ip \
+				  ${src_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_src src} \
 				  ${src_dev:+-i} $src_dev \
-				  ${dest_ip:+-d} $dest_ip \
+				  ${dest_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_dst dst} \
 				  $ipset \
 				  ${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
 				  ${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
@@ -1044,9 +994,9 @@ mwan3_set_user_iptables_rule()
 	if [ "$proto" == 'tcp+udp' ]; then
 		mwan3_push_update -A mwan3_rules \
 				-p tcp \
-				${src_ip:+-s} $src_ip \
+				${src_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_src src} \
 				${src_dev:+-i} $src_dev \
-				${dest_ip:+-d} $dest_ip \
+				${dest_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_dst dst} \
 				$ipset \
 				${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
 				${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
@@ -1055,9 +1005,9 @@ mwan3_set_user_iptables_rule()
 
 		mwan3_push_update -A mwan3_rules \
 				-p udp \
-				${src_ip:+-s} $src_ip \
+				${src_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_src src} \
 				${src_dev:+-i} $src_dev \
-				${dest_ip:+-d} $dest_ip \
+				${dest_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_dst dst} \
 				$ipset \
 				${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
 				${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
@@ -1066,9 +1016,9 @@ mwan3_set_user_iptables_rule()
 	else
 		mwan3_push_update -A mwan3_rules \
 				-p "$proto" \
-				${src_ip:+-s} $src_ip \
+				${src_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_src src} \
 				${src_dev:+-i} $src_dev \
-				${dest_ip:+-d} $dest_ip \
+				${dest_ip:+ -m set --match-set mwan3_rule_${ipv}_${rule}_dst dst} \
 				$ipset \
 				${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
 				${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
