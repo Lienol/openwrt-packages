@@ -812,6 +812,21 @@ mwan3_set_user_iptables_rule()
 	[ "$family" = "ipv4" ] && [ "$ipv" = "ipv6" ] && return
 	[ "$family" = "ipv6" ] && [ "$ipv" = "ipv4" ] && return
 
+	# Check Source IP has range?
+	local src_ip2
+	local src_ip_range
+	for ipaddr in $src_ip; do
+		[ -n "$ipaddr" ] && {
+			if [ -n "$(echo $ipaddr | grep -E '^[^/]+-[^/]+$')" ]; then
+				[ -z "${src_ip_range}" ] && src_ip_range="${ipaddr}" || src_ip_range="${src_ip_range} ${ipaddr}"
+			else
+				[ -z "${src_ip2}" ] && src_ip2="${ipaddr}" || src_ip2="${src_ip2} ${ipaddr}"
+			fi
+		}
+	done
+
+	src_ip=$src_ip2
+
 	for ipaddr in $src_ip; do
 		if [ -n "$ipaddr" ] && { { [ "$ipv" = "ipv4" ] && echo "$ipaddr" | grep -qE "$IPv6_REGEX"; } ||
 						 { [ "$ipv" = "ipv6" ] && echo "$ipaddr" | grep -qE $IPv4_REGEX; } }; then
@@ -903,6 +918,85 @@ mwan3_set_user_iptables_rule()
 				  -j SET --add-set "mwan3_rule_${ipv}_${rule}" src,src
 		policy="mwan3_rule_$1"
 	fi
+
+	[ -n "$src_ip_range" ] && {
+		for iprange in "$src_ip_range" ; do
+			if [ "$global_logging" = "1" ] && [ "$rule_logging" = "1" ]; then
+				if [ "$proto" == 'tcp+udp' ]; then
+					mwan3_push_update -A mwan3_rules \
+						-p tcp \
+						-m iprange --src-range ${iprange} \
+						${src_dev:+-i} $src_dev \
+						${dest_ip:+-d} $dest_ip \
+						$ipset \
+						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
+						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
+						-m mark --mark 0/$MMX_MASK \
+						-m comment --comment "$1" \
+						-j LOG --log-level "$loglevel" --log-prefix "MWAN3($1)"
+					mwan3_push_update -A mwan3_rules \
+						-p udp \
+						-m iprange --src-range ${iprange} \
+						${src_dev:+-i} $src_dev \
+						${dest_ip:+-d} $dest_ip \
+						$ipset \
+						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
+						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
+						-m mark --mark 0/$MMX_MASK \
+						-m comment --comment "$1" \
+						-j LOG --log-level "$loglevel" --log-prefix "MWAN3($1)"
+				else
+					mwan3_push_update -A mwan3_rules \
+						-p "$proto" \
+						-m iprange --src-range ${iprange} \
+						${src_dev:+-i} $src_dev \
+						${dest_ip:+-d} $dest_ip \
+						$ipset \
+						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
+						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
+						-m mark --mark 0/$MMX_MASK \
+						-m comment --comment "$1" \
+						-j LOG --log-level "$loglevel" --log-prefix "MWAN3($1)"
+				fi
+			fi
+
+			if [ "$proto" == 'tcp+udp' ]; then
+				mwan3_push_update -A mwan3_rules \
+						-p tcp \
+						-m iprange --src-range ${iprange} \
+						${src_dev:+-i} $src_dev \
+						${dest_ip:+-d} $dest_ip \
+						$ipset \
+						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
+						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
+						-m mark --mark 0/$MMX_MASK \
+						-j $policy
+
+				mwan3_push_update -A mwan3_rules \
+						-p udp \
+						-m iprange --src-range ${iprange} \
+						${src_dev:+-i} $src_dev \
+						${dest_ip:+-d} $dest_ip \
+						$ipset \
+						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
+						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
+						-m mark --mark 0/$MMX_MASK \
+						-j $policy
+			else
+				mwan3_push_update -A mwan3_rules \
+						-p "$proto" \
+						-m iprange --src-range ${iprange} \
+						${src_dev:+-i} $src_dev \
+						${dest_ip:+-d} $dest_ip \
+						$ipset \
+						${src_port:+-m} ${src_port:+multiport} ${src_port:+--sports} $src_port \
+						${dest_port:+-m} ${dest_port:+multiport} ${dest_port:+--dports} $dest_port \
+						-m mark --mark 0/$MMX_MASK \
+						-j $policy
+			fi
+		done
+		[ -z "$src_ip" ] && return
+	}
 
 	src_ip=$(echo $src_ip | tr ' ' ',')
 	dest_ip=$(echo $dest_ip | tr ' ' ',')
