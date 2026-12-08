@@ -812,7 +812,15 @@ mwan3_set_user_iptables_rule()
 	[ "$family" = "ipv4" ] && [ "$ipv" = "ipv6" ] && return
 	[ "$family" = "ipv6" ] && [ "$ipv" = "ipv4" ] && return
 
-	for ipaddr in "$src_ip" "$dest_ip"; do
+	for ipaddr in $src_ip; do
+		if [ -n "$ipaddr" ] && { { [ "$ipv" = "ipv4" ] && echo "$ipaddr" | grep -qE "$IPv6_REGEX"; } ||
+						 { [ "$ipv" = "ipv6" ] && echo "$ipaddr" | grep -qE $IPv4_REGEX; } }; then
+			LOG warn "invalid $ipv address $ipaddr specified for rule $rule"
+			return
+		fi
+	done
+
+	for ipaddr in $dest_ip; do
 		if [ -n "$ipaddr" ] && { { [ "$ipv" = "ipv4" ] && echo "$ipaddr" | grep -qE "$IPv6_REGEX"; } ||
 						 { [ "$ipv" = "ipv6" ] && echo "$ipaddr" | grep -qE $IPv4_REGEX; } }; then
 			LOG warn "invalid $ipv address $ipaddr specified for rule $rule"
@@ -895,6 +903,10 @@ mwan3_set_user_iptables_rule()
 				  -j SET --add-set "mwan3_rule_${ipv}_${rule}" src,src
 		policy="mwan3_rule_$1"
 	fi
+
+	src_ip=$(echo $src_ip | tr ' ' ',')
+	dest_ip=$(echo $dest_ip | tr ' ' ',')
+
 	if [ "$global_logging" = "1" ] && [ "$rule_logging" = "1" ]; then
 		if [ "$proto" == 'tcp+udp' ]; then
 			mwan3_push_update -A mwan3_rules \
