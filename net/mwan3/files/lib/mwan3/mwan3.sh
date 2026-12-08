@@ -837,6 +837,13 @@ mwan3_set_user_iptables_rule()
 	[ "$family" = "ipv4" ] && [ "$ipv" = "ipv6" ] && return
 	[ "$family" = "ipv6" ] && [ "$ipv" = "ipv4" ] && return
 
+	[ "$src_iface" == "loopback" ] && {
+		# Traffic cannot be matched via the source interface; this is resolved by using the local IP address instead.
+		[ "$ipv" = "ipv4" ] && src_ip=$(ip -o -4 addr show scope global | awk '{print $4}' | cut -d/ -f1)
+		[ "$ipv" = "ipv6" ] && src_ip=$(ip -o -6 addr show scope global | awk '{print $4}' | cut -d/ -f1)
+		unset src_iface
+	}
+
 	# Check Source IP has range?
 	local src_ip2
 	local src_ip_range
