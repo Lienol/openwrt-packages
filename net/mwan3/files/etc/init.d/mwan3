@@ -26,6 +26,10 @@ start_tracker() {
 
 start_service() {
 	local enabled hotplug_pids
+	
+	config_load mwan3
+	config_get enabled "globals" enabled 1
+	[ "$enabled" -ne 1 ] && return
 
 	mwan3_init
 	config_foreach start_tracker interface
