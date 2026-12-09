@@ -27,7 +27,7 @@ define Package/luaexpat/default
   SECTION:=lang
   CATEGORY:=Languages
   TITLE:=LuaExpat
-  URL:=https://lunarmodules.github.io/luaexpat/
+  URL:=http://matthewwild.co.uk/projects/luaexpat/
   MAINTAINER:=W. Michael Petullo <mike@flyn.org>
 endef
 

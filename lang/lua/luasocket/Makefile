@@ -26,7 +26,7 @@ define Package/luasocket/default
   SUBMENU:=Lua
   SECTION:=lang
   CATEGORY:=Languages
-  URL:=https://lunarmodules.github.io/luasocket/
+  URL:=http://w3.impa.br/~diego/software/luasocket
 endef
 
 define Package/luasocket
